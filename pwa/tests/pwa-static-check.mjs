@@ -1,3 +1,4 @@
+import './market-data-check.mjs';
 import assert from "node:assert/strict";
 import { createCipheriv, createHash, webcrypto } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -34,9 +35,9 @@ for (const file of requiredFiles) {
 }
 
 for (const localRuntime of [
-  "./vendor/pako.min.js?v=us5",
-  "./vendor/sql-wasm.js?v=us5",
-  "./vendor/apexcharts.min.js?v=us5",
+  "./vendor/pako.min.js?v=us6",
+  "./vendor/sql-wasm.js?v=us6",
+  "./vendor/apexcharts.min.js?v=us6",
 ]) {
   if (!indexHtml.includes(localRuntime)) {
     throw new Error(`index.html does not reference local runtime: ${localRuntime}`);
@@ -47,8 +48,8 @@ if (/cdnjs\.cloudflare\.com\/ajax\/libs\/(?:pako|sql\.js)|cdn\.jsdelivr\.net\/np
   throw new Error("Core PWA runtime still depends on an external CDN.");
 }
 
-if (!serviceWorker.includes("us-picker-shell-v5")) {
-  throw new Error("Service worker cache version was not bumped to us5.");
+if (!serviceWorker.includes("us-picker-shell-v6")) {
+  throw new Error("Service worker cache version was not bumped to us6.");
 }
 
 if (!appJs.includes("Snapshot bütünlük kontrolü başarısız")) {
@@ -63,11 +64,11 @@ if (!appJs.includes("infenglov-hue/USInv/live-data/live_prices.json")) {
   throw new Error("PWA near-live price feed URL is missing.");
 }
 
-if (!appJs.includes("./vendor/${filename}?v=us5")) {
-  throw new Error("sql.js WASM locateFile cache version was not bumped to us5.");
+if (!appJs.includes("./vendor/${filename}?v=us6")) {
+  throw new Error("sql.js WASM locateFile cache version was not bumped to us6.");
 }
 
-if (!indexHtml.includes("./portfolio-costs.js?v=us5")) {
+if (!indexHtml.includes("./portfolio-costs.js?v=us6")) {
   throw new Error("Portfolio cost profile runtime is missing.");
 }
 

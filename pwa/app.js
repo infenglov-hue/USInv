@@ -179,7 +179,8 @@ function sectorLabel(slug) {
 
 function quoteAgeMs(quoteTime) {
   const timestamp = Date.parse(String(quoteTime || ''));
-  return Number.isFinite(timestamp) ? Math.max(0, Date.now() - timestamp) : Infinity;
+  const age = Date.now() - timestamp;
+  return Number.isFinite(age) && age >= 0 ? age : Infinity;
 }
 
 function formatQuoteTime(quoteTime) {
@@ -787,13 +788,14 @@ async function refreshLivePrices() {
     }
     const feed = validateLivePriceFeed(await response.json());
     window.liveFeedGeneratedAt = feed.generated_at || null;
+    const closeDay = getPriceDataState().stockPriceDate;
     const nextPrices = { ...window.snapshotPrices };
     const nextDetails = {};
     let updated = 0;
     for (const [ticker, quote] of Object.entries(feed.prices)) {
       if (!quote || typeof quote !== 'object') continue;
       const price = finiteNumber(quote.price, 0);
-      if (price <= 0 || quoteAgeMs(quote.quote_time) > USABLE_QUOTE_MAX_AGE_MS) {
+      if (price <= 0 || !usableQuote(quote.quote_time, closeDay)) {
         continue;
       }
       nextPrices[ticker] = price;
@@ -813,6 +815,12 @@ async function refreshLivePrices() {
     }
     throw new Error('Feed içinde kullanılabilir fiyat bulunamadı.');
   } catch (error) {
+    if (Object.keys(window.livePriceDetails).length) {
+      window.livePriceDetails = {};
+      window.livePrices = { ...window.snapshotPrices };
+      window.liveFeedGeneratedAt = null;
+      rerenderLivePriceConsumers();
+    }
     console.warn('[Price] Near-live feed unavailable; snapshot prices retained:', error);
     return false;
   } finally {
@@ -822,8 +830,16 @@ async function refreshLivePrices() {
 
 function startLivePriceRefresh() {
   if (livePriceRefreshTimer) clearInterval(livePriceRefreshTimer);
-  refreshLivePrices();
-  livePriceRefreshTimer = setInterval(refreshLivePrices, LIVE_PRICE_REFRESH_MS);
+  let refreshing = false;
+  const refreshVisible = () => {
+    if (!document.hidden && !refreshing) {
+      refreshing = true;
+      refreshLivePrices().finally(() => { refreshing = false; });
+    }
+  };
+  document.addEventListener('visibilitychange', refreshVisible);
+  refreshVisible();
+  livePriceRefreshTimer = setInterval(refreshVisible, LIVE_PRICE_REFRESH_MS);
 }
 
 // ==========================================================================
@@ -1250,12 +1266,128 @@ function getMarketWidePriceDate() {
   return broadDate?.date || rows[0]?.date || null;
 }
 
+// Computed once per immutable SQLite snapshot, shared by all tabs.
+let priceStateCache;
 function getPriceDataState() {
+  return priceStateCache ??= readPriceDataState();
+}
+
+const marketDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+
+function usableQuote(time, closeDay) {
+  const timestamp = Date.parse(time);
+  if (!Number.isFinite(timestamp) || quoteAgeMs(time) > USABLE_QUOTE_MAX_AGE_MS) return false;
+  // The daily series already contains the completed close for this day.
+  return !closeDay || marketDay.format(timestamp) > closeDay;
+}
+
+const money = new Intl.NumberFormat('tr-TR', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+const shortDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+function dayLabel(iso) {
+  const time = Date.parse(iso);
+  return Number.isFinite(time) ? shortDate.format(time) : '—';
+}
+
+function renderOverview(home, positions, state) {
+  const cash = home?.cash_pct;
+  const known = Number.isFinite(cash) && cash >= 0 && cash <= 1;
+  const pct = Math.round(cash * 100);
+  const regimes = { NORMAL: 'Normal', CAUTION: 'Temkinli', DEFENSIVE: 'Savunmada', RISK_OFF: 'Risk azaltma' };
+  setTextById('allocation-mode', regimes[home?.cash_state] || 'Model');
+  setTextById('allocation-stock', known ? '%' + (100 - pct) : '—');
+  setTextById('allocation-cash', known ? '%' + pct : '—');
+  const bar = document.getElementById('allocation-fill');
+  bar.style.width = known ? (100 - pct) + '%' : '0%';
+  const next = window.feedManifest?.rotation?.next_rotation_date;
+  const days = rotationCountdownText()?.days;
+  setTextById('rotation-short', days == null ? 'Bekleniyor' : dayLabel(next));
+  setTextById('rotation-remaining', days == null ? 'Tarih belirsiz'
+    : days === 0 ? 'Bugün' : days === 1 ? 'Yarın' : days + ' gün sonra');
+  const coverage = summarizeQuoteCoverage(positions.map(p => p.ticker));
+  const source = coverage.recent ? coverage.recent + '/' + coverage.total + ' IEX'
+    : coverage.delayed ? 'Son işlem' : 'Kapanış';
+  setTextById('price-caption', source + ' · ' + dayLabel(coverage.latestQuoteTime ? marketDay.format(Date.parse(coverage.latestQuoteTime)) : state.stockPriceDate));
+  const notes = [];
+  if (window.snapshotFallback) notes.push('Yeni veri doğrulanamadı. Cihazdaki son kayıt gösteriliyor.');
+  if (state.hasMetadataMismatch) notes.push('Endeks ve hisse kapanış tarihleri farklı.');
+  if (next && days == null) notes.push('Rotasyon tarihi geçti. Veriyi yenileyin.');
+  const note = document.getElementById('snapshot-warning');
+  note.textContent = notes.join(' ');
+  note.hidden = !notes.length;
+}
+
+// Each curve uses up to 20 actual closing prices. No synthetic points.
+const sparkCache = new Map();
+function sparkline(ticker) {
+  if (sparkCache.has(ticker)) return sparkCache.get(ticker);
+  const points = queryAll(`SELECT close FROM price_history_730d
+    WHERE company_id = (SELECT id FROM companies WHERE ticker = :ticker LIMIT 1)
+      AND close > 0
+    ORDER BY date DESC LIMIT 20`, { ':ticker': ticker }).reverse().map(r => r.close);
+  if (points.length < 2 || points.some(v => !(v > 0 && Number.isFinite(v)))) return '';
+  const min = Math.min(...points);
+  const range = Math.max(...points) - min;
+  const coords = points.map((v, i) => [
+    (2 + 76 * i / (points.length - 1)).toFixed(1),
+    range ? (31 - 26 * (v - min) / range).toFixed(1) : 18
+  ].join(',')).join(' ');
+  const html = `<svg class="spark" role="img" aria-label="Son ${points.length} kapanış" viewBox="0 0 80 36">
+    <polygon points="2,36 ${coords} 78,36" fill="currentColor" opacity=".09"/>
+    <polyline points="${coords}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+  </svg>`;
+  sparkCache.set(ticker, html);
+  return html;
+}
+
+const watchKey = 'us_picker_watch_v1';
+function readWatchlist() {
+  try {
+    const values = JSON.parse(localStorage.getItem(watchKey));
+    if (Array.isArray(values)) return new Set(values.filter(t => typeof t === 'string'));
+  } catch { /* storage may be disabled */ }
+  return new Set();
+}
+const watched = readWatchlist();
+
+function watchButton(ticker) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'watch-toggle';
+  function sync() {
+    button.setAttribute('aria-pressed', String(watched.has(ticker)));
+    button.setAttribute('aria-label', ticker + (watched.has(ticker) ? ' takibi bırak' : ' takip et'));
+  }
+  button.innerHTML = '<svg class="glyph" aria-hidden="true"><use href="#i-star"/></svg>';
+  sync();
+  button.addEventListener('click', () => {
+    if (watched.has(ticker)) watched.delete(ticker);
+    else watched.add(ticker);
+    let saved = true;
+    try { localStorage.setItem(watchKey, JSON.stringify([...watched])); }
+    catch { saved = false; }
+    sync();
+    if (currentFilterMode === 'WATCH') renderBrowsePage();
+    if (!saved) setTextById('browse-result-info', 'Takip listen yalnızca bu oturumda saklanacak.');
+  });
+  return button;
+}
+
+function searchKey(text) {
+  return String(text || '').replace(/ı/g, 'i').normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
+}
+
+function readPriceDataState() {
   const metadata = getSnapshotMetadata();
   const stockPriceDate = getMarketWidePriceDate();
   const metadataPriceDate = metadata.latest_price_date || null;
   return {
-    portfolioDate: metadata.snapshot_date || null,
+    portfolioDate: queryAll('SELECT * FROM open_positions')
+      .map(pos => pos.cycle_ref_date || pos.selection_date)
+      .filter(Boolean).sort().pop() || metadata.snapshot_date || null,
     exportedAt: metadata.exported_at || null,
     metadataPriceDate,
     stockPriceDate: stockPriceDate || metadataPriceDate,
@@ -1302,7 +1434,7 @@ function formatQuoteCoverage(summary) {
   if (!summary || summary.total === 0) return '—';
   const parts = [`${summary.recent}/${summary.total} taze`];
   if (summary.delayed > 0) parts.push(`${summary.delayed} son işlem`);
-  if (summary.snapshot > 0) parts.push(`${summary.snapshot} snapshot`);
+  if (summary.snapshot > 0) parts.push(`${summary.snapshot} kapanış`);
   return parts.join(' • ');
 }
 
@@ -1348,8 +1480,8 @@ function renderDataHealthCard(positions) {
     const latestLabel = formatQuoteTime(quoteSummary.latestQuoteTime);
     notes.push(`Canlı feed taze değil: ${quoteSummary.delayed} hisse son işlem fiyatıyla gösteriliyor${latestLabel ? ` (son quote ${latestLabel})` : ''}.`);
   }
-  if (quoteSummary.snapshot > 0) {
-    notes.push(`${quoteSummary.snapshot} hisse canlı feed'de yok; snapshot kapanışı kullanılıyor.`);
+  if (quoteSummary.snapshot > 0 && quoteSummary.snapshot < quoteSummary.total) {
+    notes.push(`${quoteSummary.snapshot} hissede son yayımlanan kapanış fiyatı gösteriliyor.`);
   }
 
   if (notes.length > 0) {
@@ -1386,7 +1518,7 @@ function renderStaleFeedBanner() {
   banner.className = severe ? 'stale-banner stale-banner-severe' : 'stale-banner';
   const message = `Veri ${staleDays} iş günü eski (son fiyat: ${escapeHtml(priceDate)}). ${severe ? 'Feed durmuş olabilir — GitHub Actions kontrol edilmeli.' : 'Model kararları güncel olmayabilir.'}`;
   banner.innerHTML = `
-    <span class="material-symbols-rounded">${severe ? 'error' : 'warning'}</span>
+    <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-${severe ? 'error' : 'warning'}"/></svg></span>
     <span>${message}</span>
   `;
 }
@@ -1411,9 +1543,10 @@ function renderPicksPage() {
   `);
   
   const portListEl = document.getElementById('portfolio-list');
-  document.getElementById('picks-count-badge').textContent = `${positions.length} Hisse`;
+  document.getElementById('picks-count-badge').textContent = String(positions.length);
   renderDataHealthCard(positions);
   renderDecisionSummary(home, positions);
+  renderOverview(home, positions, priceState);
   
   portListEl.innerHTML = '';
   if (positions.length === 0) {
@@ -1422,11 +1555,12 @@ function renderPicksPage() {
     positions.forEach(pos => {
       const live = finiteNumber(window.livePrices[pos.ticker] ?? pos.current_price, 0);
       const rawEntry = finiteNumber(pos.entry_price);
-      const entry = rawEntry > 0 ? rawEntry : (live > 0 ? live : 1.0);
-      // Home always shows the public model position. Cost assumptions belong
-      // to History, where gross and cost-adjusted model returns can be compared.
-      const pnl = ((live / entry) - 1) * 100;
-      const pnlClass = pnl >= 0 ? 'pos-text' : 'neg-text';
+      const pricedThrough = window.livePriceDetails[pos.ticker]
+        ? marketDay.format(Date.parse(window.livePriceDetails[pos.ticker].quote_time))
+        : priceState.stockPriceDate;
+      const pending = pos.selection_date && pricedThrough && pos.selection_date > pricedThrough;
+      const pnl = !pending && rawEntry > 0 && live > 0 ? ((live / rawEntry) - 1) * 100 : null;
+      const pnlClass = pnl == null || pnl === 0 ? '' : pnl > 0 ? 'pos-text' : 'neg-text';
       const safeTicker = escapeHtml(pos.ticker);
       const safeName = escapeHtml(pos.fullname || pos.name || '—');
       const quoteStatus = getQuoteStatus(pos.ticker);
@@ -1442,31 +1576,15 @@ function renderPicksPage() {
       const cycleRef = finiteNumber(pos.cycle_ref_price, null);
       let periodLine = '';
       if (cycleRef != null && cycleRef > 0 && live > 0
-          && pos.cycle_ref_date && pos.cycle_ref_date !== pos.selection_date) {
+          && pos.cycle_ref_date && pos.cycle_ref_date <= pricedThrough && pos.cycle_ref_date !== pos.selection_date) {
         const periodPnl = ((live / cycleRef) - 1) * 100;
         const periodClass = periodPnl >= 0 ? 'pos-text' : 'neg-text';
         periodLine = `<div class="${periodClass} tabular-nums" style="font-size:9px; margin-top:1px;">Dönem: ${periodPnl >= 0 ? '+' : ''}${periodPnl.toFixed(1)}%</div>`;
       }
 
       // Glanceable cost basis: entry price + entry date without opening detail.
-      let entryLine = '';
-      if (rawEntry > 0) {
-        let sinceShort = '';
-        let signalShort = '';
-        if (pos.selection_date) {
-          const d = new Date(pos.selection_date + 'T00:00:00');
-          if (!Number.isNaN(d.getTime())) {
-            sinceShort = ' · portföy ' + d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
-          }
-        }
-        if (pos.signal_date && pos.signal_date !== pos.selection_date) {
-          const d = new Date(pos.signal_date + 'T00:00:00');
-          if (!Number.isNaN(d.getTime())) {
-            signalShort = ' · veri ' + d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
-          }
-        }
-        entryLine = `<div class="entry-line tabular-nums">Model ref ${rawEntry.toFixed(2)}${signalShort}${sinceShort}</div>`;
-      }
+      const entryLine = rawEntry > 0
+        ? `<div class="entry-line tabular-nums">${pending ? 'Referans' : 'Giriş'} ${money.format(rawEntry)} · ${dayLabel(pos.selection_date)}</div>` : '';
 
       // Stop proximity: warn at a glance when price approaches the stop —
       // and KEEP warning once it breaches (backend exit lands next cron;
@@ -1485,23 +1603,23 @@ function renderPicksPage() {
         }
       }
 
-      const row = document.createElement('div');
+      const row = document.createElement('button');
+      row.type = 'button';
       row.className = 'list-item-row';
       row.innerHTML = `
         <div>
           <div class="ticker-block">
             <span class="ticker-name">${safeTicker}</span>
-            <span class="${quoteStatus.className}" title="${escapeHtml(quoteStatus.title)}">${quoteStatus.label}</span>
+            <span class="${quoteStatus.className}" title="${escapeHtml(quoteStatus.title)}">${quoteStatus.label === 'SNAPSHOT' ? 'Kapanış' : quoteStatus.label}</span>
           </div>
           <div class="company-fullname">${safeName}</div>
           ${entryLine}
           ${qualityFlagLine}
         </div>
-        <div style="text-align: right;">
-          <div class="tabular-nums" style="font-weight:700; font-size:14px;">$${live.toFixed(2)}</div>
-          <div class="${pnlClass} tabular-nums" style="font-size:11px; font-weight:800; margin-top:2px;">
-            ${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)}%
-          </div>
+        <div class="trend">${sparkline(pos.ticker)}</div>
+        <div class="quote-column tabular-nums">
+          <strong>${live > 0 ? money.format(live) : '—'}</strong>
+          <span class="entry-change ${pnlClass}">${pending ? 'Planlandı' : pnl == null ? '—' : formatPercent(pnl, 2).replace('.', ',')}</span>
           ${periodLine}
           ${stopChip}
         </div>
@@ -1586,14 +1704,15 @@ function getRotationInfo(rotationDate) {
     const d = new Date(window.feedManifest.rotation.next_rotation_date + 'T00:00:00');
     if (!Number.isNaN(d.getTime())) next = d;
   }
-  if (!next && rotationDate) {
+  if (next && marketDay.format(Date.now()) > window.feedManifest.rotation.next_rotation_date) next = null;
+  if (!next && !window.feedManifest?.rotation?.next_rotation_date && rotationDate) {
     const d = new Date(rotationDate + 'T00:00:00');
     if (!Number.isNaN(d.getTime())) {
       d.setDate(d.getDate() + weeks * 7);
       next = d;
     }
   }
-  const nextLabel = next
+  const nextLabel = next && next >= new Date(marketDay.format(Date.now()) + 'T00:00:00')
     ? next.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' })
     : null;
   return { weeks, nextLabel };
@@ -1697,8 +1816,13 @@ function renderTradeDayCard(decisions) {
   const isTomorrow = daysUntilRotation === 1;
 
   const done = loadTradeDone(decisions.rotationDate);
-  const card = document.createElement('div');
+  const expanded = container.dataset.expanded === 'true';
+  const card = document.createElement('details');
   card.className = 'trade-day-card';
+  card.open = expanded;
+  card.addEventListener('toggle', () => {
+    if (card.isConnected) container.dataset.expanded = String(card.open);
+  });
 
   const rows = actionable.map(sig => {
     const isDone = done.has(sig.ticker);
@@ -1706,27 +1830,26 @@ function renderTradeDayCard(decisions) {
     const cls = sig.action === 'SELL' ? 'trade-sell' : 'trade-buy';
     return `
       <div class="trade-step ${isDone ? 'trade-done' : ''}" data-ticker="${escapeHtml(sig.ticker)}">
-        <button type="button" class="trade-toggle" data-trade-toggle="${escapeHtml(sig.ticker)}">
-          <span class="material-symbols-rounded trade-check">${isDone ? 'check_circle' : 'radio_button_unchecked'}</span>
+        <button type="button" class="trade-toggle" aria-pressed="${isDone}" data-trade-toggle="${escapeHtml(sig.ticker)}">
+          <span class="material-symbols-rounded trade-check"><svg class="glyph" aria-hidden="true"><use href="#i-${isDone ? 'check_circle' : 'radio_button_unchecked'}"/></svg></span>
           <span class="trade-ticker">${escapeHtml(sig.ticker)}</span>
           <span class="trade-action ${cls}">${label}</span>
         </button>
       </div>`;
   }).join('');
 
-  const rotation = getRotationInfo(decisions.rotationDate);
-  const actionDay = isTomorrow ? 'Yarın' : 'Bugün';
-  const nextNote = rotation.nextLabel
-    ? ` ${actionDay} aldıklarını ${rotation.weeks} hafta tut — sonraki rotasyon: ${rotation.nextLabel}.`
-    : ` ${actionDay} aldıklarını ${rotation.weeks} hafta tut.`;
+  const completed = actionable.filter(sig => done.has(sig.ticker)).length;
   card.innerHTML = `
-    <div class="trade-day-header">
-      <span class="material-symbols-rounded">task_alt</span>
-      <div>
-        <h3>${isTomorrow ? 'Yarın İşlem Günü' : 'Bugün İşlem Günü'}</h3>
-        <p>Portföy açılıştan önce hazır. Önce SAT, sonra AL; emirleri ${isTomorrow ? 'yarın ' : ''}açılışta ver.${nextNote}</p>
-      </div>
-    </div>
+    <summary class="trade-day-header">
+      <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-task_alt"/></svg></span>
+      <span>
+        <strong>${isTomorrow ? 'Yarın İşlem Günü' : 'Bugün İşlem Günü'}</strong>
+        <span class="trade-counts">${decisions.buys.length} alım · ${decisions.sells.length} satış · ${decisions.holds.length} korunan</span>
+      </span>
+      <span class="progress-count">${completed}/${actionable.length}</span>
+      <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-expand_more"/></svg></span>
+    </summary>
+    <p>Modelin işlem listesi · ${dayLabel(decisions.rotationDate)}<br>İşaretler bu cihazda saklanır. Emir gönderilmez.</p>
     ${rows}`;
 
   card.querySelectorAll('.trade-step').forEach(row => {
@@ -1773,7 +1896,7 @@ function renderIntraweekExits(decisions) {
   container.innerHTML = `
     <div class="risk-exit-card">
       <div class="risk-exit-header">
-        <span class="material-symbols-rounded">notification_important</span>
+        <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-notification_important"/></svg></span>
         <div>
           <h3>Rotasyon Arasında Çıkıldı</h3>
           <p>Model bu pozisyonları otomatik kapattı (stop/hedef). Sen de aynı gün brokerında sat; yeri bir sonraki rotasyona kadar nakitte kalır.</p>
@@ -1824,7 +1947,7 @@ function populateSectorDropdown() {
 }
 
 function renderBrowsePage() {
-  const searchVal = document.getElementById('browse-search').value.trim().toUpperCase();
+  const searchVal = searchKey(document.getElementById('browse-search').value.trim());
   const sectorVal = document.getElementById('filter-sector').value;
   const riskVal = document.getElementById('filter-risk').value;
   const sortVal = document.getElementById('filter-sort').value;
@@ -1832,7 +1955,9 @@ function renderBrowsePage() {
   let query = `SELECT * FROM scoring_latest WHERE is_active = 1`;
   const params = {};
 
-  if (currentFilterMode === 'ALPHA_CORE') {
+  if (currentFilterMode === 'WATCH') {
+    query += ' AND is_watched(ticker) = 1';
+  } else if (currentFilterMode === 'ALPHA_CORE') {
     query += ` AND alpha_core_eligible = 1`;
   } else if (currentFilterMode === 'ALPHA_X') {
     query += ` AND alpha_x_eligible = 1`;
@@ -1841,8 +1966,8 @@ function renderBrowsePage() {
   }
 
   if (searchVal) {
-    query += ` AND (ticker LIKE :search OR name LIKE :search)`;
-    params[':search'] = `%${searchVal}%`;
+    query += ` AND (instr(search_key(ticker), :search) OR instr(search_key(name), :search))`;
+    params[':search'] = searchVal;
   }
 
   if (sectorVal) {
@@ -1861,12 +1986,13 @@ function renderBrowsePage() {
   );
   const totalRows = finiteNumber(queryOne(countQuery, params)?.total);
 
+  query += searchVal ? ' ORDER BY (search_key(ticker) = :search) DESC, ' : ' ORDER BY ';
   if (sortVal === 'SCORE_DESC') {
-    query += ` ORDER BY ranking_score DESC`;
+    query += `ranking_score DESC`;
   } else if (sortVal === 'TICKER_ASC') {
-    query += ` ORDER BY ticker ASC`;
+    query += `ticker ASC`;
   } else if (sortVal === 'RISK_ASC') {
-    query += ` ORDER BY CASE risk WHEN 'LOW' THEN 0 WHEN 'MEDIUM' THEN 1 WHEN 'HIGH' THEN 2 ELSE 3 END ASC`;
+    query += `CASE risk WHEN 'LOW' THEN 0 WHEN 'MEDIUM' THEN 1 WHEN 'HIGH' THEN 2 ELSE 3 END ASC`;
   }
 
   query += ' LIMIT 200';
@@ -1879,7 +2005,9 @@ function renderBrowsePage() {
     : `${totalRows} sonuç`;
 
   if (rows.length === 0) {
-    listEl.innerHTML = `<p style="color:var(--text-muted); font-size:12px; text-align:center; padding:32px;">Hisse bulunamadı.</p>`;
+    listEl.innerHTML = currentFilterMode === 'WATCH' && watched.size === 0
+      ? '<p class="empty-watch">Hepsi sekmesinde bir hissenin yıldızına dokun. Takip listen bu cihazda saklanır.</p>'
+      : '<p class="empty-watch">Hisse bulunamadı. Aramayı veya filtreleri değiştir.</p>';
     return;
   }
 
@@ -1888,7 +2016,7 @@ function renderBrowsePage() {
     // The old "+65.2%" rendering formatted the alpha SCORE like a return
     // and made the score-sorted list look shuffled.
     const scoreVal = finiteNumber(row.ranking_score, finiteNumber(row.alpha));
-    const riskText = escapeHtml(row.risk || 'UNKNOWN');
+    const riskText = ({ LOW: 'Düşük', MEDIUM: 'Orta', HIGH: 'Yüksek' })[row.risk] || 'Belirsiz';
 
     const item = document.createElement('div');
     item.className = 'list-item-row';
@@ -1905,11 +2033,16 @@ function renderBrowsePage() {
         </div>
         <div class="score-bar"><i style="width: ${Math.max(0, Math.min(100, scoreVal))}%;"></i></div>
         <div style="font-size: 10px; color: var(--text-muted); font-weight: bold; margin-top:2px;">
-          SKOR • ${riskText} RİSK
+          ${riskText} risk
         </div>
       </div>
     `;
-    item.addEventListener('click', () => openStockDetail(row.ticker));
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'browse-open';
+    open.append(...item.childNodes);
+    open.addEventListener('click', () => openStockDetail(row.ticker));
+    item.append(watchButton(row.ticker), open);
     listEl.appendChild(item);
   });
 }
@@ -2042,7 +2175,7 @@ function renderHistoryPage() {
   bistEl.className = records.length ? `value ${totalBist >= 0 ? 'pos-text' : 'neg-text'}` : 'value';
 
   const alphaEl = document.getElementById('history-total-alpha');
-  alphaEl.textContent = `Endekse karşı fark ${records.length ? formatPercent(alpha, 2) : '—'}`;
+  alphaEl.textContent = `Endekse karşı fark ${records.length ? formatPercent(alpha, 2).replace('%', ' puan') : '—'}`;
   alphaEl.style.backgroundColor = records.length ? (alpha >= 0 ? 'rgba(34, 197, 94, 0.08)' : 'rgba(239, 68, 68, 0.08)') : '';
   alphaEl.style.color = records.length ? (alpha >= 0 ? 'var(--success)' : 'var(--danger)') : '';
 
@@ -2050,7 +2183,7 @@ function renderHistoryPage() {
   const trackingBadge = document.getElementById('live-tracking-badge');
   if (hasActive) {
     const quoteStatus = getQuoteStatus('SPY');
-    trackingBadge.textContent = quoteStatus.label;
+    trackingBadge.textContent = quoteStatus.label === 'SNAPSHOT' ? 'Kapanış' : quoteStatus.label;
     trackingBadge.className = quoteStatus.className;
     trackingBadge.title = quoteStatus.title;
     trackingBadge.style.display = 'inline-flex';
@@ -2079,7 +2212,7 @@ function renderHistoryPage() {
         </div>
         <div class="collapsible-header-right">
           ${!rec.isCompleted ? '<span class="badge badge-live">AKTİF</span>' : ''}
-          <span class="material-symbols-rounded icon-arrow">expand_more</span>
+          <span class="material-symbols-rounded icon-arrow"><svg class="glyph" aria-hidden="true"><use href="#i-expand_more"/></svg></span>
         </div>
       </div>
       <div class="collapsible-body">
@@ -2343,12 +2476,12 @@ function openStockDetail(ticker) {
     0
   );
   document.getElementById('detail-price-val').textContent = livePrice > 0
-    ? `$${livePrice.toFixed(2)}`
+    ? money.format(livePrice)
     : '—';
   document.getElementById('detail-model-score').textContent = score.ranking_score ? score.ranking_score.toFixed(1) : '—';
   const detailQuoteStatus = getQuoteStatus(ticker);
   const detailIndicator = document.getElementById('detail-live-indicator');
-  detailIndicator.textContent = detailQuoteStatus.label;
+  detailIndicator.textContent = detailQuoteStatus.label === 'SNAPSHOT' ? 'Kapanış' : detailQuoteStatus.label;
   detailIndicator.className = detailQuoteStatus.className;
   detailIndicator.title = detailQuoteStatus.title;
   detailIndicator.style.display = livePrice > 0 ? 'inline-flex' : 'none';
@@ -2643,7 +2776,7 @@ function renderPriceHistoryChart(history) {
   const options = {
     series: [{ name: 'Fiyat', data: data }],
     chart: { type: 'area', height: 220, toolbar: { show: false }, background: 'transparent' },
-    colors: ['#FFB48A'],
+    colors: ['#88B9FF'],
     dataLabels: { enabled: false },
     stroke: { curve: 'smooth', width: 2 },
     fill: {
@@ -2681,7 +2814,7 @@ function renderFactorHistoryChart(history) {
       { name: 'DCF (MOS)', data: dcfSeries }
     ],
     chart: { type: 'line', height: 220, toolbar: { show: false }, background: 'transparent' },
-    colors: ['#FFB48A', '#7DD3FC', '#A78BFA', '#22C55E', '#EAB308'],
+    colors: ['#88B9FF', '#F3BC70', '#A78BFA', '#22C55E', '#EAB308'],
     stroke: { curve: 'smooth', width: 2 },
     grid: { borderColor: '#1F1F23', strokeDashArray: 4 },
     xaxis: { categories: categories, labels: { style: { colors: '#B5B5B2', fontSize: '9px' } } },
@@ -2959,7 +3092,7 @@ function renderBacktestAreaChart(points) {
       { name: 'S&P 500 (SPY, toplam getiri)', data: benchData }
     ],
     chart: { type: 'area', height: 250, toolbar: { show: false }, background: 'transparent' },
-    colors: ['#FFB48A', '#7DD3FC'],
+    colors: ['#88B9FF', '#F3BC70'],
     dataLabels: { enabled: false },
     stroke: { curve: 'smooth', width: 2 },
     fill: {
@@ -3010,7 +3143,7 @@ async function initApp() {
     let encryptedPublication = null;
     let feedMissing = false;
     try {
-      const res = await fetch('./manifest.json?t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch('./manifest.json?t=' + Date.now(), { cache: 'no-store', signal: AbortSignal.timeout?.(12000) });
       if (res.ok) {
         const publication = await res.json();
         if (publication && Object.hasOwn(publication, 'encrypted_feed')) {
@@ -3098,7 +3231,7 @@ async function initApp() {
     progressFill.style.width = '90%';
     
     const SQL = await initSqlJs({
-      locateFile: filename => `./vendor/${filename}?v=us5`
+      locateFile: filename => `./vendor/${filename}?v=us6`
     });
 
     try {
@@ -3124,6 +3257,9 @@ async function initApp() {
     clearTimeout(slowLoadTimer);
     console.log('[DB] SQL.Database initialization completed successfully!');
 
+    window.snapshotFallback = ['cache-stale', 'cache-offline'].includes(snapshotSource);
+    dbInstance.create_function('search_key', searchKey);
+    dbInstance.create_function('is_watched', ticker => Number(watched.has(ticker)));
     returnCostSettings = loadReturnCostSettings();
     refreshReturnCostUi();
 
@@ -3148,7 +3284,7 @@ async function initApp() {
     setTimeout(() => {
       document.getElementById('splash-screen').style.display = 'none';
       document.getElementById('app-content').style.display = 'flex';
-    }, 400);
+    }, 60);
 
   } catch(err) {
     clearTimeout(slowLoadTimer);
@@ -3199,7 +3335,14 @@ window.addEventListener('load', () => {
     }
   });
 
-  document.getElementById('open-backtest-btn').addEventListener('click', openBacktestingSheet);
+  const backtestButton = document.getElementById('open-backtest-btn');
+  backtestButton.addEventListener('click', openBacktestingSheet);
+  backtestButton.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      backtestButton.click();
+    }
+  });
   document.getElementById('decision-open-backtest')?.addEventListener('click', openBacktestingSheet);
   document.getElementById('open-cost-profile-btn').addEventListener('click', openCostProfileEditor);
   document.querySelectorAll('[data-return-view]').forEach(button => {

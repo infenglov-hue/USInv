@@ -1,17 +1,17 @@
-const CACHE_NAME = 'us-picker-shell-v5';
+const CACHE_NAME = 'us-picker-shell-v6';
 const APP_SHELL = [
   './',
   './index.html',
-  './index.css?v=us5',
-  './app.js?v=us5',
-  './portfolio-costs.js?v=us5',
-  './manifest.webmanifest?v=us5',
+  './index.css?v=us6',
+  './app.js?v=us6',
+  './portfolio-costs.js?v=us6',
+  './manifest.webmanifest?v=us6',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './vendor/pako.min.js?v=us5',
-  './vendor/sql-wasm.js?v=us5',
-  './vendor/sql-wasm.wasm?v=us5',
-  './vendor/apexcharts.min.js?v=us5'
+  './vendor/pako.min.js?v=us6',
+  './vendor/sql-wasm.js?v=us6',
+  './vendor/sql-wasm.wasm?v=us6',
+  './vendor/apexcharts.min.js?v=us6'
 ];
 
 self.addEventListener('install', (e) => {
@@ -55,7 +55,7 @@ self.addEventListener('fetch', (e) => {
 
   // Snapshot metadata and database content must always be checked online.
   // The application itself falls back to the last IndexedDB snapshot offline.
-  if (url.pathname.includes('mobile_snapshot.db.gz') || url.pathname.includes('manifest.json')) {
+  if (url.pathname.endsWith('/live_prices.json') || url.pathname.includes('mobile_snapshot.db.gz') || url.pathname.includes('manifest.json')) {
     e.respondWith(fetch(e.request, { cache: 'no-store' }));
     return;
   }

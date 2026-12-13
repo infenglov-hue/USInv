@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <title>US Picker — ABD Portföy Takip</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
   <!-- Force no-cache on iOS Safari / PWA -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -13,35 +13,50 @@
   <!-- PWA Meta Tags for iOS & Android -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="BistPicker">
+  <meta name="apple-mobile-web-app-title" content="USPicker">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#0E0E10">
+  <meta name="theme-color" content="#0b1017">
 
   <!-- Icons for PWA -->
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
-  <link rel="manifest" href="./manifest.webmanifest?v=us5">
-
-  <!-- Google Fonts -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-
-  <!-- Material Symbols Icons -->
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+  <link rel="manifest" href="./manifest.webmanifest?v=us6">
 
   <!-- Stylesheet -->
-  <link rel="stylesheet" href="./index.css?v=us5">
+  <link rel="stylesheet" href="./index.css?v=us6">
 
   <!-- Local runtime dependencies: first launch must not depend on a CDN. -->
-  <script src="./vendor/pako.min.js?v=us5"></script>
-  <script src="./vendor/sql-wasm.js?v=us5"></script>
-  <script src="./vendor/apexcharts.min.js?v=us5"></script>
-  <script src="./portfolio-costs.js?v=us5"></script>
+  <script src="./vendor/pako.min.js?v=us6"></script>
+  <script src="./vendor/sql-wasm.js?v=us6"></script>
+  <script src="./vendor/apexcharts.min.js?v=us6"></script>
+  <script src="./portfolio-costs.js?v=us6"></script>
 
   <!-- Main Application Logic (deferred) -->
-  <script src="./app.js?v=us5" defer></script>
+  <script src="./app.js?v=us6" defer></script>
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute">
+    <symbol id="i-trending_up" viewBox="0 0 24 24"><path d="M3 18l6-7 4 3 8-10m-7 0h7v7"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 8h18v12H3zM8 8V5h8v3M3 13h18m-10 0v2h2v-2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6"/></symbol>
+    <symbol id="i-public" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 5v5h5M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 4v6h-6m6 0a8 8 0 1 0-.7 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3L7.5 14 3 9.6l6.2-.9Z"/></symbol>
+    <symbol id="i-expand_more" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-chevron_right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-query_stats" viewBox="0 0 24 24"><path d="M4 20V9m6 11V4m6 16v-7m5 7H2"/></symbol>
+    <symbol id="i-psychology" viewBox="0 0 24 24"><path d="M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12"/></symbol>
+    <symbol id="i-radio_button_unchecked" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"/></symbol>
+    <symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 3 2 21h20ZM12 10v4m0 3v.1"/></symbol>
+    <symbol id="i-task_alt" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/></symbol>
+    <symbol id="i-check_circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6"/></symbol>
+    <symbol id="i-error" viewBox="0 0 24 24"><path d="M12 3 2 21h20ZM12 10v4m0 3v.1"/></symbol>
+    <symbol id="i-notification_important" viewBox="0 0 24 24"><path d="M12 3 2 21h20ZM12 10v4m0 3v.1"/></symbol>
+    <symbol id="i-report" viewBox="0 0 24 24"><path d="M12 3 2 21h20ZM12 10v4m0 3v.1"/></symbol>
+  </svg>
 
   <!-- Simulated Mobile Viewport Mockup on Desktop Browsers -->
   <div class="mobile-frame">
@@ -49,7 +64,7 @@
     <!-- 1. SPLASH SCREEN (Loading engine progress) -->
     <div id="splash-screen" class="splash-container">
       <div class="splash-brand">
-        <span class="material-symbols-rounded logo-icon">trending_up</span>
+        <span class="material-symbols-rounded logo-icon"><svg class="glyph" aria-hidden="true"><use href="#i-trending_up"/></svg></span>
         <h1 class="logo-title">US Picker</h1>
         <p class="logo-subtitle">Değer Odaklı Akıllı Portföy</p>
       </div>
@@ -78,12 +93,15 @@
       <!-- App Header -->
       <header class="app-header" aria-label="Uygulama başlığı">
         <div class="header-main">
+          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 36 36">
+            <path d="M6 26V15L12 9V26ZM15 26V18L21 12V26ZM24 26V11L30 5V26Z" fill="currentColor"/>
+          </svg>
           <div class="brand-text">
             <span class="brand-title">US Picker</span>
             <span id="app-update-date" class="brand-subtitle">Güncelleniyor...</span>
           </div>
           <button type="button" id="refresh-db-btn" class="header-icon-btn" aria-label="Verileri yenile">
-            <span class="material-symbols-rounded">refresh</span>
+            <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-refresh"/></svg></span>
           </button>
         </div>
       </header>
@@ -93,12 +111,15 @@
 
         <!-- PAGE 1: PICKS (HOME) -->
         <section id="page-picks" class="tab-page active">
-          <!-- Active Portfolio Header -->
-          <div class="section-title-row">
-            <h2>Aktif Portföy</h2>
-            <span id="picks-count-badge" class="badge badge-accent">0 Hisse</span>
-          </div>
-
+          <p id="snapshot-warning" role="status" hidden></p>
+          <details class="overview">
+            <summary>
+              <span class="allocation-label">Model dağılımı <span id="allocation-mode"></span></span>
+              <span class="allocation-values"><span><b id="allocation-stock">—</b> hisse</span><span><b id="allocation-cash">—</b> nakit</span></span>
+              <span class="allocation-track"><span id="allocation-fill"></span></span>
+              <span class="rotation-box">Rotasyon<b id="rotation-short"></b><span id="rotation-remaining"></span></span>
+              <span class="more-data"><span id="price-caption"></span><span>Veri ve model <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-expand_more"/></svg></span></span></span>
+            </summary>
           <div id="data-health-card" class="data-health-card" aria-label="Veri durumu">
             <div class="data-health-item">
               <span class="label">Portföy Tarihi</span>
@@ -109,7 +130,7 @@
               <strong id="health-signal-date">—</strong>
             </div>
             <div class="data-health-item">
-              <span class="label">Canlı Feed</span>
+              <span class="label">Fiyat kaynağı</span>
               <strong id="health-live-source">—</strong>
             </div>
             <div class="data-health-item">
@@ -139,7 +160,7 @@
                 <strong id="decision-cash-state">—</strong>
               </div>
               <div class="decision-metric">
-                <span class="label">Model Audit</span>
+                <span class="label">Model Audit · Simülasyon</span>
                 <strong id="decision-model-return">—</strong>
               </div>
               <div class="decision-metric">
@@ -156,14 +177,19 @@
 
             <p id="decision-audit-note" class="decision-note">Backtest ve fiyat denetimi hazırlanıyor.</p>
             <button type="button" id="decision-open-backtest" class="decision-open-btn">
-              <span class="material-symbols-rounded">query_stats</span>
-              <span>Backtesting Detayı</span>
+              <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-query_stats"/></svg></span>
+              <span>Geçmiş simülasyonu aç</span>
             </button>
           </div>
+          </details>
 
           <!-- Trade-day checklist (visible only on rotation day) -->
           <div id="trade-day-container"></div>
 
+          <div class="section-title-row">
+            <h2>Portföy <span id="picks-count-badge"></span></h2>
+            <span class="portfolio-legend">20 kapanış · Girişten beri</span>
+          </div>
           <div id="portfolio-list" class="list-container">
             <!-- Dynamically populated portfolio rows -->
           </div>
@@ -174,8 +200,8 @@
           <!-- Suggested Signals Section -->
           <div class="signals-card">
             <div class="signals-header">
-              <span class="material-symbols-rounded tint-tertiary">psychology</span>
-              <h3>Zeki Sinyaller</h3>
+              <span class="material-symbols-rounded tint-tertiary"><svg class="glyph" aria-hidden="true"><use href="#i-psychology"/></svg></span>
+              <h3>Rotasyon kararları</h3>
             </div>
             <p class="signals-desc">Modelin pozisyon kayıtlarındaki rotasyon kararları. Olağan rotasyon aralığı <span data-rotation-weeks>—</span> hafta.</p>
             <div id="signals-list" class="list-container spaced-y">
@@ -189,12 +215,13 @@
           <!-- Search & Filter Controls -->
           <div class="search-sticky-container">
             <div class="search-box">
-              <span class="material-symbols-rounded search-icon">search</span>
-              <input type="text" id="browse-search" placeholder="Hisse kodu veya adıyla ara..." autocomplete="off">
+              <span class="material-symbols-rounded search-icon"><svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg></span>
+              <input type="search" aria-label="Hisse ara" id="browse-search" placeholder="Hisse kodu veya adıyla ara..." autocomplete="off">
             </div>
 
             <div class="filter-pills-row">
               <button type="button" id="pill-all" class="filter-pill active" data-mode="ALL">Hepsi</button>
+              <button type="button" id="pill-watch" class="filter-pill" data-mode="WATCH">Takip</button>
               <button type="button" id="pill-core" class="filter-pill" data-mode="ALPHA_CORE">ALPHA Core</button>
               <button type="button" id="pill-x" class="filter-pill" data-mode="ALPHA_X">ALPHA X</button>
               <button type="button" id="pill-research" class="filter-pill" data-mode="RESEARCH">Araştırma</button>
@@ -204,12 +231,12 @@
           <!-- Extra Dropdown Filters Button -->
           <div class="advanced-filters-row">
             <div class="select-wrapper">
-              <select id="filter-sector">
+              <select aria-label="Sektör" id="filter-sector">
                 <option value="">Sektör: Tümü</option>
               </select>
             </div>
             <div class="select-wrapper">
-              <select id="filter-risk">
+              <select aria-label="Risk" id="filter-risk">
                 <option value="">Risk: Tümü</option>
                 <option value="LOW">Düşük</option>
                 <option value="MEDIUM">Orta</option>
@@ -217,10 +244,10 @@
               </select>
             </div>
             <div class="select-wrapper">
-              <select id="filter-sort">
-                <option value="SCORE_DESC">Sırala: Skora Göre</option>
-                <option value="TICKER_ASC">Sırala: Kod (A-Z)</option>
-                <option value="RISK_ASC">Sırala: Düşük Risk</option>
+              <select aria-label="Sıralama" id="filter-sort">
+                <option value="SCORE_DESC">Skor</option>
+                <option value="TICKER_ASC">Kod (A-Z)</option>
+                <option value="RISK_ASC">Düşük risk</option>
               </select>
             </div>
           </div>
@@ -314,12 +341,12 @@
         <!-- PAGE 4: HISTORY -->
         <section id="page-history" class="tab-page">
           <!-- Backtesting Navigation Panel -->
-          <div id="open-backtest-btn" class="backtest-nav-banner">
+          <div id="open-backtest-btn" role="button" tabindex="0" class="backtest-nav-banner">
             <div class="banner-content">
-              <h3>US Picker Backtest</h3>
-              <p>Snapshot içinde kesintisiz yayınlanan model NAV dönemi ve karşılaştırmalı grafik.</p>
+              <h3>Model simülasyonu</h3>
+              <p>Geçmiş verilerle model ve endeks karşılaştırması</p>
             </div>
-            <span class="material-symbols-rounded">chevron_right</span>
+            <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-chevron_right"/></svg></span>
           </div>
 
           <!-- Live Performance Card -->
@@ -348,19 +375,19 @@
             <div id="history-total-alpha" class="alpha-banner">Endekse karşı fark —</div>
           </div>
 
-          <div id="cost-profile-card" class="cost-profile-card" aria-label="History getiri hesabı">
+          <div id="cost-profile-card" class="cost-profile-card" aria-label="Geçmiş getiri hesabı">
             <div class="cost-profile-copy">
-              <span class="label">History Hesabı</span>
+              <span class="label">Getiri hesabı</span>
               <strong id="cost-profile-label">Aracı kurum · maliyet %0</strong>
               <span>Getiri, model fiyatlarıyla hesaplanan eşit ağırlıklı hisse sepetini gösterir. Nakit payı hesap dışında kalır. Net görünüm seçtiğin işlem maliyetlerini uygular. Kişisel işlem kaydı tutulmaz.</span>
             </div>
             <div class="cost-profile-actions">
-              <div class="return-view-switch" role="group" aria-label="History getiri görünümü">
+              <div class="return-view-switch" role="group" aria-label="Geçmiş getiri görünümü">
                 <button type="button" data-return-view="gross">Brüt</button>
                 <button type="button" data-return-view="net" class="active">Net</button>
               </div>
               <button type="button" id="open-cost-profile-btn" class="icon-text-btn">
-                <span class="material-symbols-rounded">tune</span>
+                <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-tune"/></svg></span>
                 Ayarlar
               </button>
             </div>
@@ -444,7 +471,7 @@
             <div class="usage-flow">
               <div class="flow-step">
                 <span>1</span>
-                <p><strong>Rotasyon planını kontrol et.</strong> Model, <span data-rotation-weeks>—</span> haftalık döngüde önceki tamamlanmış seans verisiyle portföyü açılışa hazırlar. History sekmesinde getiriyi brüt veya seçtiğin aracı kurum maliyetleriyle inceleyebilirsin.</p>
+                <p><strong>Rotasyon planını kontrol et.</strong> Model, <span data-rotation-weeks>—</span> haftalık döngüde önceki tamamlanmış seans verisiyle portföyü açılışa hazırlar. Geçmiş sekmesinde getiriyi brüt veya seçtiğin aracı kurum maliyetleriyle inceleyebilirsin.</p>
               </div>
               <div class="flow-step">
                 <span>2</span>
@@ -523,23 +550,23 @@
       <!-- Bottom Tab Navigation Bar -->
       <nav class="bottom-nav">
         <button type="button" class="nav-item active" data-tab="picks">
-          <span class="material-symbols-rounded">home</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-home"/></svg></span>
           <span class="nav-label">Portföy</span>
         </button>
         <button type="button" class="nav-item" data-tab="browse">
-          <span class="material-symbols-rounded">search</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg></span>
           <span class="nav-label">Keşfet</span>
         </button>
         <button type="button" class="nav-item" data-tab="market">
-          <span class="material-symbols-rounded">public</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-public"/></svg></span>
           <span class="nav-label">Piyasa</span>
         </button>
         <button type="button" class="nav-item" data-tab="history">
-          <span class="material-symbols-rounded">history</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-history"/></svg></span>
           <span class="nav-label">Geçmiş</span>
         </button>
         <button type="button" class="nav-item" data-tab="about">
-          <span class="material-symbols-rounded">info</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-info"/></svg></span>
           <span class="nav-label">Hakkında</span>
         </button>
       </nav>
@@ -552,7 +579,7 @@
     <div id="detail-sheet" class="overlay-sheet">
       <header class="sheet-header" aria-label="Hisse detay başlığı">
         <button type="button" id="close-detail-btn" class="sheet-close-btn" aria-label="Hisse detayını kapat">
-          <span class="material-symbols-rounded">close</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></span>
         </button>
         <div class="sheet-title-container">
           <h2 id="detail-ticker" class="detail-title">—</h2>
@@ -564,7 +591,7 @@
 
         <!-- Smart Signal Warning Banner -->
         <div id="detail-signal-banner" class="signal-banner" style="display: none;">
-          <span class="material-symbols-rounded">warning</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-warning"/></svg></span>
           <span id="detail-signal-text">Modelden sat sinyali üretildi.</span>
         </div>
 
@@ -577,7 +604,7 @@
               <span id="detail-sector" class="value">—</span>
             </div>
             <div>
-              <span class="label">Free Float</span>
+              <span class="label">Halka açıklık</span>
               <span id="detail-float" class="value">—</span>
             </div>
             <div>
@@ -688,14 +715,14 @@
         <div class="collapsible-section">
           <button type="button" id="detail-advanced-toggle" class="collapsible-header-btn">
             <span>Gelişmiş Analiz Verileri (Enflasyon Muhasebesi)</span>
-            <span class="material-symbols-rounded icon-arrow">expand_more</span>
+            <span class="material-symbols-rounded icon-arrow"><svg class="glyph" aria-hidden="true"><use href="#i-expand_more"/></svg></span>
           </button>
 
           <div id="detail-advanced-body" class="collapsible-body-content" style="display: none;">
 
             <!-- Audit warnings if related party > 15% -->
             <div id="audit-warning-card" class="audit-warning-box" style="display: none;">
-              <span class="material-symbols-rounded">report</span>
+              <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-report"/></svg></span>
               <p><strong>İlişkili Taraf Risk Uyarısı:</strong> Satışların %<span id="audit-related-pct">0</span>'ı ilişkili taraflarla yapılmıştır. Risk unsuru teşkil edebilir.</p>
             </div>
 
@@ -754,10 +781,10 @@
     <div id="backtest-sheet" class="overlay-sheet">
       <header class="sheet-header" aria-label="Backtest başlığı">
         <button type="button" id="close-backtest-btn" class="sheet-close-btn" aria-label="Backtest ekranını kapat">
-          <span class="material-symbols-rounded">close</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></span>
         </button>
         <div>
-          <h2>US Picker Backtest</h2>
+          <h2>Model simülasyonu</h2>
           <span id="bt-period-label" class="label">—</span>
         </div>
       </header>
@@ -847,7 +874,7 @@
     <div id="cost-profile-sheet" class="overlay-sheet">
       <header class="sheet-header" aria-label="Maliyet profili başlığı">
         <button type="button" id="close-cost-profile-btn" class="sheet-close-btn" aria-label="Maliyet profilini kapat">
-          <span class="material-symbols-rounded">close</span>
+          <span class="material-symbols-rounded"><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></span>
         </button>
         <div>
           <h2>Broker ve Maliyet</h2>
@@ -869,7 +896,7 @@
             </div>
           </div>
           <p class="cost-settings-note">
-            Varsayılan alış ve satış maliyeti %0'dır; kendi aracı kurumunun ABD hisse komisyonunu girersen History getirileri net hesaplanır.
+            Varsayılan alış ve satış maliyeti %0'dır; kendi aracı kurumunun ABD hisse komisyonunu girersen Geçmiş getirileri net hesaplanır.
             İleride ücret gelirse buradan değiştirebilirsin. Yalnızca bu maliyet tercihi saklanır; fiyat ve işlem kaydı tutulmaz.
           </p>
           <button type="submit" class="primary-form-btn">Maliyet Ayarını Kaydet</button>
