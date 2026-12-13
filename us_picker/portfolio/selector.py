@@ -49,7 +49,7 @@ from us_picker.portfolio.exit_rules import ExitBreakers
 from us_picker.portfolio.split_positions import apply_splits_to_open_positions
 from us_picker.portfolio.universes import UniverseBuilder
 from us_picker.utils.index_prices import get_spliced_price_by_ticker
-from us_picker.utils.splits import latest_raw_close, split_factor_between
+from us_picker.utils.splits import cumulative_split_factor, latest_raw_close, split_factor_between
 
 # Phase 5: human-friendly labels for the top-factor reason chips. Kept
 # alongside the selector (not in the factor modules) because this mapping is a
@@ -193,6 +193,18 @@ def get_selection_target_count(config_path: Optional[Path] = None) -> int:
         return int(full.get("selection", {}).get("target_count", _PICKS_PER_PORTFOLIO))
     except (TypeError, ValueError):
         return _PICKS_PER_PORTFOLIO
+
+
+def _aligned_correlation(left: dict, right: dict) -> float:
+    """Only pair equal start/end sessions, including across missing prints."""
+    common = sorted(left.keys() & right.keys())
+    if len(common) < 20:
+        return float("nan")
+    a = np.array([left[key] for key in common])
+    b = np.array([right[key] for key in common])
+    if np.ptp(a) == 0 or np.ptp(b) == 0:
+        return float("nan")
+    return float(np.corrcoef(a, b)[0, 1])
 
 
 class PortfolioSelector:
@@ -890,7 +902,8 @@ class PortfolioSelector:
             row = dict(candidate)
             base_score = float(row.get("score") or 0.0)
             rel_score = self._relative_strength_score(row["ticker"], session)
-            tech_score = float(row.get("technical_score") or 50.0)
+            tech = row.get("technical_score")
+            tech_score = 50.0 if tech is None else float(tech)
             blended = (
                 (base_score * model_weight)
                 + (rel_score * relative_weight)
@@ -1099,37 +1112,30 @@ class PortfolioSelector:
         return score >= min_score and relative_score >= min_relative
 
     def _load_current_holdings(self, portfolio: str, session: Session) -> list[int]:
-        """Return company_ids of open positions from the most recent prior selection.
-
-        Used to activate the turnover penalty — incumbents are retained when
-        they are still in the top-10 and no challenger beats them by >15%.
-        """
-        latest_date = (
-            session.query(func.max(PortfolioSelection.selection_date))
-            .filter(
-                PortfolioSelection.portfolio == portfolio,
-                PortfolioSelection.selection_date <= self.selection_date,
-                PortfolioSelection.exit_date.is_(None),
-            )
-            .scalar()
-        )
-        if not latest_date:
-            return []
+        """Continuing positions keep their original entry date across cycles."""
         rows = (
             session.query(PortfolioSelection.company_id)
             .filter(
                 PortfolioSelection.portfolio == portfolio,
-                PortfolioSelection.selection_date == latest_date,
-                PortfolioSelection.exit_date.is_(None),
+                PortfolioSelection.selection_date <= self.selection_date,
+                (PortfolioSelection.exit_date.is_(None)
+                 | (PortfolioSelection.exit_date > self.scoring_date)),
             )
+            .distinct()
             .all()
         )
         return [r[0] for r in rows]
 
+    @property
+    def cooldown_weeks(self) -> int:
+        return max(0, int(self._cfg.get("cooldown_weeks", 4)))
+
     def _load_cooldown_tickers(self, session: Session) -> set[str]:
         """Return tickers on cooldown (STOP_LOSS exit within last 4 weeks)."""
         # A ticker is on cooldown if it was exited for STOP_LOSS within the last 4 weeks.
-        cooldown_weeks = int(self._cfg.get("cooldown_weeks", 4))
+        cooldown_weeks = self.cooldown_weeks
+        if cooldown_weeks == 0:
+            return set()
         cooldown_cutoff = self.scoring_date - timedelta(weeks=cooldown_weeks)
         
         rows = (
@@ -1137,7 +1143,8 @@ class PortfolioSelector:
             .join(PortfolioSelection, PortfolioSelection.company_id == Company.id)
             .filter(
                 PortfolioSelection.exit_reason == "STOP_LOSS",
-                PortfolioSelection.exit_date >= cooldown_cutoff
+                PortfolioSelection.exit_date.between(cooldown_cutoff, self.scoring_date),
+                PortfolioSelection.exit_date >= PortfolioSelection.selection_date,
             )
             .distinct()
             .all()
@@ -1302,7 +1309,7 @@ class PortfolioSelector:
         lookback = self._cfg.get("correlation_lookback_days", _CORRELATION_LOOKBACK)
         cutoff = self.scoring_date - timedelta(days=lookback)
 
-        def _get_returns(company_id: int) -> Optional[np.ndarray]:
+        def _get_returns(company_id: int) -> Optional[dict]:
             """Fetch daily close prices and compute log returns."""
             rows = (
                 session.query(DailyPrice.date, DailyPrice.close)
@@ -1317,12 +1324,18 @@ class PortfolioSelector:
             )
             if len(rows) < 30:  # Need at least 30 data points
                 return None
-            prices = np.array([r.close for r in rows], dtype=float)
-            returns = np.diff(np.log(prices))  # log returns
-            return returns
+            levels = [
+                (r.date, r.close * cumulative_split_factor(session, company_id, r.date))
+                for r in rows
+            ]
+            returns = {
+                (start, end): float(np.log(new / old))
+                for (start, old), (end, new) in zip(levels, levels[1:])
+                if old and new and old > 0 and new > 0 and np.isfinite([old, new]).all()
+            }
+            return returns if len(returns) >= 20 else None
 
-        # Pre-compute returns for all picks
-        pick_returns: dict[int, Optional[np.ndarray]] = {}
+        pick_returns: dict[int, Optional[dict]] = {}
         for pick in picks:
             pick_returns[pick["company_id"]] = _get_returns(pick["company_id"])
 
@@ -1340,12 +1353,7 @@ class PortfolioSelector:
                     if ret_i is None or ret_j is None:
                         continue
 
-                    # Align lengths (they should be close but might differ slightly)
-                    min_len = min(len(ret_i), len(ret_j))
-                    if min_len < 20:
-                        continue
-                    corr = np.corrcoef(ret_i[-min_len:], ret_j[-min_len:])[0, 1]
-
+                    corr = _aligned_correlation(ret_i, ret_j)
                     if np.isnan(corr) or corr <= max_corr:
                         continue
 
@@ -1393,10 +1401,7 @@ class PortfolioSelector:
                                 other_ret = pick_returns.get(other_pick["company_id"])
                                 if other_ret is None:
                                     continue
-                                ml = min(len(cand_ret), len(other_ret))
-                                if ml < 20:
-                                    continue
-                                c = np.corrcoef(cand_ret[-ml:], other_ret[-ml:])[0, 1]
+                                c = _aligned_correlation(cand_ret, other_ret)
                                 if not np.isnan(c) and c > max_corr:
                                     ok = False
                                     break
@@ -1496,6 +1501,7 @@ class PortfolioSelector:
             "relative_strength_score": candidate.get("relative_strength_score"),
             "is_bist100": bool(candidate.get("is_bist100")),
             "company_type": candidate.get("company_type"),
+            "sector_key": self._sector_key(candidate),
             "rank": rank,
             "entry_price": entry,
             "target_price": target,
@@ -1513,7 +1519,7 @@ class PortfolioSelector:
         target_needs_atr = bool(
             (self._cfg.get("target_expected_move", {}) or {}).get("enabled")
         )
-        atr = self._atr_value(candidate["company_id"], session) if target_needs_atr else None
+        atr = self._atr_value(candidate["company_id"], session, entry=entry) if target_needs_atr else None
         target, target_source = self._compute_target_price_with_source(candidate, entry, atr=atr)
         if atr is not None:
             stop = self._compute_atr_stop(candidate["company_id"], entry, session, atr=atr)
@@ -1551,32 +1557,20 @@ class PortfolioSelector:
     def _get_latest_price(
         self, company_id: int, session: Session
     ) -> Optional[float]:
-        """Return the most recent adjusted_close (or close) for *company_id*."""
+        """Prefer an adjusted quote on the latest valid bar, never an older bar."""
         row = (
             session.query(DailyPrice)
             .filter(
                 DailyPrice.company_id == company_id,
-                DailyPrice.adjusted_close.isnot(None),
                 DailyPrice.date <= self.scoring_date,
+                (DailyPrice.adjusted_close > 0) | (DailyPrice.close > 0),
             )
             .order_by(DailyPrice.date.desc())
             .first()
         )
-        if row:
-            return row.adjusted_close
-
-        # Fallback: plain close
-        row = (
-            session.query(DailyPrice)
-            .filter(
-                DailyPrice.company_id == company_id,
-                DailyPrice.close.isnot(None),
-                DailyPrice.date <= self.scoring_date,
-            )
-            .order_by(DailyPrice.date.desc())
-            .first()
-        )
-        return row.close if row else None
+        if row is None:
+            return None
+        return row.adjusted_close if row.adjusted_close and row.adjusted_close > 0 else row.close
 
     def _compute_target_price(
         self, candidate: dict, entry_price: Optional[float]
@@ -1661,7 +1655,9 @@ class PortfolioSelector:
         )
         return round(min(score_target, max_target), 2), source
 
-    def _atr_value(self, company_id: int, session: Session) -> Optional[float]:
+    def _atr_value(
+        self, company_id: int, session: Session, *, entry: Optional[float] = None,
+    ) -> Optional[float]:
         """Raw ATR(period) as-of scoring_date, or None if insufficient data.
 
         Shared by the stop-loss and the (opt-in) ATR expected-move target so
@@ -1670,7 +1666,7 @@ class PortfolioSelector:
         atr_period = self._cfg.get("atr_period", _ATR_PERIOD)
         cutoff = self.scoring_date - timedelta(days=atr_period * 3)  # extra margin
         rows = (
-            session.query(DailyPrice.high, DailyPrice.low, DailyPrice.close)
+            session.query(DailyPrice.date, DailyPrice.high, DailyPrice.low, DailyPrice.close)
             .filter(
                 DailyPrice.company_id == company_id,
                 DailyPrice.date >= cutoff,
@@ -1686,13 +1682,24 @@ class PortfolioSelector:
             return None
         true_ranges: list[float] = []
         for i in range(1, len(rows)):
-            high = rows[i].high
-            low = rows[i].low
-            prev_close = rows[i - 1].close
+            # Express both bars in the traded units used for the entry price.
+            ratio = split_factor_between(session, company_id, rows[i].date, self.scoring_date)
+            high = rows[i].high / ratio
+            low = rows[i].low / ratio
+            prev_close = rows[i - 1].close / split_factor_between(
+                session, company_id, rows[i - 1].date, self.scoring_date
+            )
             true_ranges.append(
                 max(high - low, abs(high - prev_close), abs(low - prev_close))
             )
-        return sum(true_ranges[-atr_period:]) / atr_period
+        atr = sum(true_ranges[-atr_period:]) / atr_period
+        if entry is not None:
+            # Live references use traded units. Backtest entries use adjusted
+            # prices. Express volatility in the same units as the entry.
+            ref = latest_raw_close(session, company_id, self.scoring_date)
+            if ref is not None:
+                atr *= entry / ref[1]
+        return atr
 
     def _compute_atr_stop(
         self,
@@ -1726,7 +1733,7 @@ class PortfolioSelector:
         max_stop = self._cfg.get("max_stop_pct", _MAX_STOP_PCT)
 
         if atr is None:
-            atr = self._atr_value(company_id, session)
+            atr = self._atr_value(company_id, session, entry=entry_price)
         if atr is None:
             # Not enough data — fallback to fixed stop
             return round(entry_price * _STOP_LOSS_FACTOR, 2)

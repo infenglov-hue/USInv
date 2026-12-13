@@ -333,7 +333,7 @@ class BacktestEngine:
         # appended week does not charge every incumbent as a fresh purchase.
         prev_tickers: set[str] = set(previous_tickers or set())
         portfolio = []  # List of company dicts currently held: {"company_id": int, "ticker": str}
-        cooldown_dict: dict[str, int] = {}  # ticker -> weeks_remaining
+        cooldown_until: dict[str, date] = {}  # inclusive, measured from actual exit
         # B1 continuity: per-ticker trailing state carried across rebalances.
         # {"stop": float | None, "high": float} — stop only ever ratchets up.
         held_state: dict[str, dict] = {}
@@ -361,11 +361,9 @@ class BacktestEngine:
             next_d = rebalance_dates[i+1]
             signal_date = signal_dates_by_effective[d]
 
-            # Decrement cooldowns in weeks (one iteration spans N weeks)
-            for t in list(cooldown_dict.keys()):
-                cooldown_dict[t] -= rebalance_every_n_weeks
-                if cooldown_dict[t] <= 0:
-                    del cooldown_dict[t]
+            cooldown_until = {
+                ticker: until for ticker, until in cooldown_until.items() if until >= signal_date
+            }
 
             if console:
                 console.print(f"Rebalancing for week {d.isoformat()} -> {next_d.isoformat()}...")
@@ -400,7 +398,7 @@ class BacktestEngine:
             # Use current_holdings to simulate turnover-penalty calculation
             current_holdings_ids = [p["company_id"] for p in portfolio] if portfolio else None
             new_picks = selector.select(
-                "ALPHA", self.session, current_holdings=current_holdings_ids, exclude_tickers=set(cooldown_dict.keys())
+                "ALPHA", self.session, current_holdings=current_holdings_ids, exclude_tickers=set(cooldown_until)
             )
             
             # Build the set of new tickers for this week
@@ -528,7 +526,9 @@ class BacktestEngine:
                             }
                     
                     if exited and exit_reason == "STOP_LOSS":
-                        cooldown_dict[pick["ticker"]] = 4  # 4 weeks (approx 1 month) cooldown
+                        weeks = getattr(selector, "cooldown_weeks", 4)
+                        if weeks:
+                            cooldown_until[pick["ticker"]] = (exit_date or next_d) + timedelta(weeks=weeks)
                         stop_loss_count += 1
                     elif exited and exit_reason == "TAKE_PROFIT":
                         take_profit_count += 1
@@ -537,7 +537,7 @@ class BacktestEngine:
                     elif exited and exit_reason == "NO_PRICE_FORCED_EXIT":
                         # Suspended/delisted mid-hold: keep it out of the
                         # candidate pool while its scores are stale.
-                        cooldown_dict[pick["ticker"]] = 4
+                        cooldown_until[pick["ticker"]] = (exit_date or next_d) + timedelta(weeks=4)
                     if exited:
                         exit_event_count += 1
                         closed_tickers.add(pick["ticker"])
@@ -711,8 +711,8 @@ class BacktestEngine:
 
             # E. Update current portfolio list for next loop iteration
             prev_tickers_for_print = prev_tickers if i > 0 else set()
+            new_tickers -= closed_tickers
             if breaker_config.time_enabled:
-                new_tickers -= closed_tickers
                 breaker_entry_dates = {
                     ticker: original_date for ticker, original_date in breaker_entry_dates.items()
                     if ticker in new_tickers

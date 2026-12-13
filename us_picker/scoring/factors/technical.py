@@ -126,6 +126,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from us_picker.db.schema import Company, DailyPrice
+from us_picker.utils.splits import split_factor_between
 
 logger = logging.getLogger("us_picker.scoring.factors.technical")
 
@@ -245,10 +246,12 @@ class TechnicalScorer:
 
         tr_values = []
         for i in range(1, len(rows)):
-            h = rows[i].high
-            l = rows[i].low
-            pc = rows[i-1].close
-            if h is None or l is None or pc is None: continue
+            current, previous = rows[i], rows[i - 1]
+            if current.high is None or current.low is None or previous.close is None:
+                continue
+            ratio = split_factor_between(session, company_id, current.date, ref_date)
+            h, l = current.high / ratio, current.low / ratio
+            pc = previous.close / split_factor_between(session, company_id, previous.date, ref_date)
             tr = max(h - l, abs(h - pc), abs(l - pc))
             tr_values.append(tr)
 
